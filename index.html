@@ -105,8 +105,9 @@
   #add-course input:focus { box-shadow: none; }
 
   /* Courses fill the width in as many columns as fit */
+  /* Masonry rows: app.js sets each card's row span from its height (gap is in the span) */
   #courses {
-    display: grid; gap: 18px; margin-top: 18px; align-items: start;
+    display: grid; column-gap: 18px; grid-auto-rows: 1px; margin-top: 18px; align-items: start;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
   }
   .course {

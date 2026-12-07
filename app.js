@@ -88,9 +88,12 @@ async function load() {
   if (store) return (await store.get(KEY))[KEY] || [];
   try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
 }
-function save() {
+function persist() {
   if (store) store.set({ [KEY]: courses });
   else try { localStorage.setItem(KEY, JSON.stringify(courses)); } catch {}
+}
+function save() {
+  persist();
   render();
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -258,7 +261,20 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePicke
 // ---- Render ----
 const progress = new Map(); // course id -> last shown progress %
 const longDate = iso => `${T.weekdays[new Date(iso + 'T00:00').getDay()]}, ${fmtJ(iso, true)}`;
-const colorOf = c => COLORS[courses.indexOf(c) % COLORS.length];
+// Each course keeps the color it got, so deleting one doesn't recolor the rest.
+// A new course gets the least-used color (in list order when none have one yet).
+function assignColors() {
+  const used = COLORS.map((_, i) => courses.filter(c => c.color === i).length);
+  let changed = false;
+  for (const c of courses) {
+    if (COLORS[c.color]) continue;
+    c.color = used.indexOf(Math.min(...used));
+    used[c.color]++;
+    changed = true;
+  }
+  if (changed) persist();
+}
+const colorOf = c => COLORS[c.color] || COLORS[0];
 const dotFor = (course, extra = '') => {
   const dot = el('span', { className: 'dot ' + extra });
   dot.style.setProperty('--c', colorOf(course));
@@ -360,6 +376,7 @@ function renderUpcoming() {
 }
 
 function render() {
+  assignColors();
   const t = todayIso();
   document.getElementById('today').textContent = longDate(t);
   renderCalendar();
@@ -377,9 +394,10 @@ function render() {
     root.append(el('div', { className: 'empty' },
       el('div', { className: 'big', textContent: '📚' }),
       el('p', { textContent: T.empty })));
+    cardSizer.observe(root.firstChild);
     return;
   }
-  courses.forEach((c, i) => {
+  for (const c of courses) {
     const total = c.tasks.length, done = c.tasks.filter(x => x.done).length;
     const head = el('div', { className: 'course-head' },
       el('span', { className: 'dot' }),
@@ -440,12 +458,21 @@ function render() {
     form.dataset.course = c.id;
 
     const section = el('section', { className: 'course' }, head, bar, total ? list : '', form);
-    section.style.setProperty('--c', COLORS[i % COLORS.length]);
+    section.style.setProperty('--c', colorOf(c));
     root.append(section);
     fill.offsetWidth; // apply the starting width before changing it, so the transition runs
     fill.style.width = `${pct}%`;
-  });
+  }
+  root.querySelectorAll('.course').forEach(x => cardSizer.observe(x));
 }
+
+// Masonry: the grid has 1px rows and each card spans as many as its height (plus the gap),
+// so a card moves up under the shorter card above it instead of leaving a gap
+const CARD_GAP = 18;
+const cardSizer = new ResizeObserver(entries => {
+  for (const { target } of entries)
+    target.style.gridRowEnd = `span ${Math.ceil(target.getBoundingClientRect().height) + CARD_GAP}`;
+});
 
 document.getElementById('course-name').placeholder = T.addCoursePh;
 document.getElementById('add-course-btn').textContent = T.addCourse;
